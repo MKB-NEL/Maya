@@ -1,0 +1,63 @@
+sudo tee /opt/maya-api/app.py >/dev/null <<'PY'
+import os
+import secrets
+import httpx
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import StreamingResponse, JSONResponse
+from starlette.background import BackgroundTask
+
+app = FastAPI(title="Maya API")
+
+API_KEY = os.environ["MAYA_API_KEY"]
+OLLAMA = "http://127.0.0.1:11434"
+
+client = httpx.AsyncClient(timeout=None)
+
+@app.get("/health")
+async def health():
+    return {"status": "online", "service": "Maya API"}
+
+@app.api_route(
+    "/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"]
+)
+async def proxy(path: str, request: Request):
+    auth = request.headers.get("authorization", "")
+
+    if not auth.startswith("Bearer ") or not secrets.compare_digest(
+        auth[7:], API_KEY
+    ):
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+    headers = {
+        k: v for k, v in request.headers.items()
+        if k.lower() not in (
+            "host", "authorization", "connection", "content-length"
+        )
+    }
+
+    upstream_request = client.build_request(
+        request.method,
+        f"{OLLAMA}/{path}",
+        params=request.query_params,
+        headers=headers,
+        content=await request.body()
+    )
+
+    upstream = await client.send(upstream_request, stream=True)
+
+    response_headers = {
+        k: v for k, v in upstream.headers.items()
+        if k.lower() not in (
+            "connection", "transfer-encoding",
+            "content-encoding", "content-length"
+        )
+    }
+
+    return StreamingResponse(
+        upstream.aiter_raw(),
+        status_code=upstream.status_code,
+        headers=response_headers,
+        background=BackgroundTask(upstream.aclose)
+    )
+PY

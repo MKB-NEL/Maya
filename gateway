@@ -8,7 +8,7 @@ from starlette.background import BackgroundTask
 
 app = FastAPI(title="Maya API")
 
-API_KEY = os.environ["MAYA_API_KEY"]
+API_KEY = os.environ["7e798a40a98177db1d3296df51dcf067e4aca0cd17992443aaef9aaa9d9a5714"]
 OLLAMA = "http://127.0.0.1:11434"
 
 client = httpx.AsyncClient(timeout=None)
